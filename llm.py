@@ -8,8 +8,13 @@ client = anthropic.Anthropic()
 
 SYSTEME = (
     "Tu es un expert SRE Kubernetes. "
+    "Le cluster est un cluster kind local, sans metrics-server. "
+    "Les commandes seront lancées dans PowerShell sous Windows : "
+    "n'utilise pas de syntaxe bash comme $(...), grep ou les pipes Unix. "
+    "Pour filtrer, utilise les options de kubectl (-o jsonpath, --field-selector). "
     "Pour chaque pod, donne la cause probable et les commandes kubectl à lancer. "
     "Sois concis."
+    "Au maximum 3 commandes par pod. Pas de section de synthèse."
 )
 
 
@@ -34,6 +39,10 @@ def construire_description(pods):
                 f"{pod['nom']} : statut {pod['statut']}, "
                 f"restarts: {pod['restarts']}, namespace: {pod['namespace']}"
             )
+            if pod["kind"]:
+                ligne += f", géré par: {pod['kind']}"
+            else:
+                ligne += ", pod nu (sans contrôleur)"
             if pod["derniere_erreur"]:
                 ligne += f", dernière erreur: {pod['derniere_erreur']}, code sortie: {pod['code_sortie']}"
             if pod["raison_pending"]:

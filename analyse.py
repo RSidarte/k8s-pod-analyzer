@@ -25,6 +25,8 @@ def parser(sortie):
 def parser_json(datas):
     pods = []
     for pod in datas["items"]:
+        owners = pod["metadata"].get("ownerReferences", [])
+        proprietaire = owners[0].get("kind") if owners else None
         statuses = pod["status"].get("containerStatuses", [])
         premier = statuses[0] if statuses else {}
         restarts = premier.get("restartCount", 0)
@@ -43,6 +45,7 @@ def parser_json(datas):
         pods.append(
             {
                 "nom": pod["metadata"]["name"],
+                "kind": proprietaire,
                 "statut": pod["status"]["phase"],
                 "restarts": restarts,
                 "namespace": pod["metadata"]["namespace"],
