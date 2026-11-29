@@ -10,6 +10,7 @@ A small Python tool that analyzes Kubernetes pod status and generates a health r
 - Detects unstable pods (more than 5 restarts)
 - Handles missing files and edge cases (empty cluster, missing container statuses)
 - AI-powered diagnosis of failing pods (Claude API)
+- Tracks token usage and estimated cost per diagnosis (CSV history)
 
 ## Installation
 
@@ -33,14 +34,26 @@ Then edit `.env` and set `ANTHROPIC_API_KEY`. Never commit this file.
 
 ## Usage
 
+### Health report from a file
+
 ```bash
 kubectl get pods -A -o json > pods.json
+python analyse.py
+```
 
-python analyse.py   # health report
-python llm.py       # AI diagnosis of failing pods
+### AI diagnosis on a live cluster
+
+Requires `kubectl` configured on a cluster. To try it locally with [kind](https://kind.sigs.k8s.io/):
+
+```bash
+kind create cluster --name formation
+kubectl apply -f demo.yaml      # creates 3 failing pods in the "demo" namespace
+python llm.py
 ```
 
 ## Example output
+
+### Health report (`analyse`.py)
 
 ```
 === Rapport du cluster ===
@@ -57,17 +70,24 @@ Pods instables (> 5 restarts) : api-2, worker-2
 
 ### AI diagnosis (`llm.py`), excerpt
 
-> #### worker-1 (batch) : Pending, 0 restarts
+> #### worker-pending
 >
-> **Causes probables :**
-> - Ressources insuffisantes sur les nœuds (`Insufficient cpu/memory`)
-> - Taints/tolerations ou nodeSelector/affinity impossibles à satisfaire
-> - PVC non bound (volume non provisionné ou StorageClass inexistante)
+> **Cause probable :** la requête CPU du pod dépasse la capacité allouable du seul nœud kind. Le scheduler ne peut pas le placer et la préemption ne sert à rien.
 >
-> **Commandes :** `kubectl -n batch describe pod worker-1`, `kubectl -n batch get pvc`…
+> **Commandes :** `kubectl describe pod worker-pending -n demo`, `kubectl describe nodes`…
+
+```
+Entrée : 425
+Sortie : 1358
+Prix : 0.000722 $
+```
 
 ## Roadmap
 
-- [ ] Read the file path from command-line arguments
-- [ ] Fetch pod data directly from the Kubernetes API
 - [x] Add an AI-generated diagnosis for failing pods
+- [x] Fetch pod data from a live cluster (kubectl)
+- [x] Enrich AI context with termination reason, exit code and scheduling failures
+- [x] Track token usage and cost
+- [ ] Read the namespace from command-line arguments
+- [ ] Send previous container logs to the AI diagnosis
+- [ ] Fetch pod data with the official Kubernetes Python client
