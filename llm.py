@@ -6,6 +6,9 @@ from dotenv import load_dotenv
 load_dotenv()
 client = anthropic.Anthropic()
 
+PRIX_ENTREE = 0.10   # $ par million de tokens en entrée (prompt < 100k tokens)
+PRIX_SORTIE = 0.50   # $ par million de tokens en sortie
+
 SYSTEME = (
     "Tu es un expert SRE Kubernetes. "
     "Le cluster est un cluster kind local, sans metrics-server. "
@@ -54,7 +57,7 @@ def construire_description(pods):
 def diagnostiquer(pods):
     description = construire_description(pods)
     if not description:
-        return "✅ Aucun pod à diagnostiquer"
+        return "✅ Aucun pod à diagnostiquer", None
     message = client.messages.create(
         model="claude-haiku-5-5",
         max_tokens=2000,
@@ -69,8 +72,18 @@ def diagnostiquer(pods):
             textes.append(bloc.text)
     if message.stop_reason == "max_tokens":
         textes.append("⚠️ Réponse tronquée")
-    return "\n".join(textes)
+    return "\n".join(textes), message.usage
 
+def afficher_consommation(usage):
+    if usage is None:
+        return
+    token_entree = usage.input_tokens
+    token_sortie = usage.output_tokens
+    prix = token_entree * PRIX_ENTREE / 1_000_000 + token_sortie * PRIX_SORTIE / 1_000_000
+    print("Entrée :", token_entree)
+    print("Sortie :", token_sortie)
+    print(f"Prix : {prix:.6f} $")
+    
 
 if __name__ == "__main__":
     datas = recuperer_pods("demo")
@@ -78,5 +91,7 @@ if __name__ == "__main__":
         sys.exit(1)
     pods = parser_json(datas)
     #print(construire_description(pods))
-    print(diagnostiquer(pods))
+    texte, usage = diagnostiquer(pods)
+    print(texte)
+    afficher_consommation(usage)
    
