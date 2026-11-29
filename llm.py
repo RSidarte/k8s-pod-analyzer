@@ -1,13 +1,15 @@
-import json, sys, anthropic, subprocess
+import json, sys, anthropic, subprocess, csv, os
 from analyse import parser_json, pods_en_erreur, pods_instables
 from dotenv import load_dotenv
-
+from datetime import datetime
 
 load_dotenv()
+
 client = anthropic.Anthropic()
 
-PRIX_ENTREE = 0.10   # $ par million de tokens en entrée (prompt < 100k tokens)
-PRIX_SORTIE = 0.50   # $ par million de tokens en sortie
+
+PRIX_ENTREE = 0.10  # $ par million de tokens en entrée (prompt < 100k tokens)
+PRIX_SORTIE = 0.50  # $ par million de tokens en sortie
 
 SYSTEME = (
     "Tu es un expert SRE Kubernetes. "
@@ -74,24 +76,50 @@ def diagnostiquer(pods):
         textes.append("⚠️ Réponse tronquée")
     return "\n".join(textes), message.usage
 
+
+def calculer_cout(usage):
+    if usage is None:
+        return
+    return (
+        usage.input_tokens * PRIX_ENTREE / 1_000_000
+        + usage.output_tokens * PRIX_SORTIE / 1_000_000
+    )
+
+
 def afficher_consommation(usage):
     if usage is None:
         return
-    token_entree = usage.input_tokens
-    token_sortie = usage.output_tokens
-    prix = token_entree * PRIX_ENTREE / 1_000_000 + token_sortie * PRIX_SORTIE / 1_000_000
-    print("Entrée :", token_entree)
-    print("Sortie :", token_sortie)
-    print(f"Prix : {prix:.6f} $")
-    
+    print("Entrée :", usage.input_tokens)
+    print("Sortie :", usage.output_tokens)
+    print(f"Prix : {calculer_cout(usage):.6f} $")
+
+
+def enregistrer_consommation(usage):
+    if usage is None:
+        return
+    maintenant = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    fichier_existe = os.path.exists("consommation.csv")
+    with open("consommation.csv", "a", newline="") as fichier:
+        writer = csv.writer(fichier)
+        if not fichier_existe:
+            writer.writerow(["date", "tokens_entree", "tokens_sortie", "cout_usd"])
+        writer.writerow(
+            [
+                maintenant,
+                usage.input_tokens,
+                usage.output_tokens,
+                round(calculer_cout(usage), 6),
+            ]
+        )
+
 
 if __name__ == "__main__":
     datas = recuperer_pods("demo")
     if datas is None:
         sys.exit(1)
     pods = parser_json(datas)
-    #print(construire_description(pods))
+    # print(construire_description(pods))
     texte, usage = diagnostiquer(pods)
     print(texte)
     afficher_consommation(usage)
-   
+    enregistrer_consommation(usage)
