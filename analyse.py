@@ -26,12 +26,20 @@ def parser_json(datas):
     pods = []
     for pod in datas["items"]:
         statuses = pod["status"].get("containerStatuses", [])
-        restarts = statuses[0]["restartCount"] if statuses else 0
         premier = statuses[0] if statuses else {}
+        restarts = premier.get("restartCount", 0)
         etat = premier.get("lastState", {})
         termine = etat.get("terminated", {})
         derniere_erreur = termine.get("reason")
         code_sortie = termine.get("exitCode")
+        conditions = pod["status"].get("conditions", [])
+        raison_pending = None
+        for condition in conditions:
+            if (
+                condition.get("status") == "False"
+                and condition.get("type") == "PodScheduled"
+            ):
+                raison_pending = condition.get("message")
         pods.append(
             {
                 "nom": pod["metadata"]["name"],
@@ -40,6 +48,7 @@ def parser_json(datas):
                 "namespace": pod["metadata"]["namespace"],
                 "derniere_erreur": derniere_erreur,
                 "code_sortie": code_sortie,
+                "raison_pending": raison_pending,
             }
         )
     return pods
@@ -86,6 +95,7 @@ def rapport(pods):
     else:
         print(f"Pods instables (> 5 restarts) : {', '.join(instables)}")
 
+
 if __name__ == "__main__":
     try:
         with open("pods.json") as fichier:
@@ -93,8 +103,6 @@ if __name__ == "__main__":
     except FileNotFoundError:
         print("❌ Fichier introuvable : pods.json")
         sys.exit(1)
-
-
 
     pods = parser_json(datas)
     rapport(pods)

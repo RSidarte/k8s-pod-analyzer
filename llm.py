@@ -36,6 +36,8 @@ def construire_description(pods):
             )
             if pod["derniere_erreur"]:
                 ligne += f", dernière erreur: {pod['derniere_erreur']}, code sortie: {pod['code_sortie']}"
+            if pod["raison_pending"]:
+                ligne += f", raison pending: {pod['raison_pending']}"
             lignes.append(ligne)
     return "\n".join(lignes)
 
@@ -66,5 +68,6 @@ if __name__ == "__main__":
     if datas is None:
         sys.exit(1)
     pods = parser_json(datas)
+    #print(construire_description(pods))
     print(diagnostiquer(pods))
    
