@@ -49,6 +49,10 @@ Requires `kubectl` configured on a cluster. To try it locally with [kind](https:
 kind create cluster --name formation
 kubectl apply -f demo.yaml      # creates 3 failing pods in the "demo" namespace
 python llm.py
+
+python llm.py -n my-namespace       # analyze another namespace
+python llm.py --sans-ia             # describe failing pods without calling the AI
+
 ```
 
 ## Example output
@@ -88,6 +92,6 @@ Prix : 0.000722 $
 - [x] Fetch pod data from a live cluster (kubectl)
 - [x] Enrich AI context with termination reason, exit code and scheduling failures
 - [x] Track token usage and cost
-- [ ] Read the namespace from command-line arguments
+- [x] Read the namespace from command-line arguments
 - [ ] Send previous container logs to the AI diagnosis
 - [ ] Fetch pod data with the official Kubernetes Python client

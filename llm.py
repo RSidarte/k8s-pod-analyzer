@@ -1,4 +1,4 @@
-import json, sys, anthropic, subprocess, csv, os
+import json, sys, anthropic, subprocess, csv, os, argparse
 from analyse import parser_json, pods_en_erreur, pods_instables
 from dotenv import load_dotenv
 from datetime import datetime
@@ -114,12 +114,28 @@ def enregistrer_consommation(usage):
 
 
 if __name__ == "__main__":
-    datas = recuperer_pods("demo")
+    arg_parser = argparse.ArgumentParser(description="Diagnostic IA des pods Kubernetes")
+    arg_parser.add_argument(
+        "-n", "--namespace", default="demo", help="namespace à analyser"
+    )
+    arg_parser.add_argument(
+        "--sans-ia",
+        action="store_true",
+        help="affichage de la description sans appel à IA",
+    )
+
+    args = arg_parser.parse_args()
+
+
+    datas = recuperer_pods(args.namespace)
     if datas is None:
         sys.exit(1)
     pods = parser_json(datas)
-    # print(construire_description(pods))
-    texte, usage = diagnostiquer(pods)
-    print(texte)
-    afficher_consommation(usage)
-    enregistrer_consommation(usage)
+
+    if args.sans_ia:
+        print(construire_description(pods) or "✅ Aucun pod à diagnostiquer")
+    else:
+        texte, usage = diagnostiquer(pods)
+        print(texte)
+        afficher_consommation(usage)
+        enregistrer_consommation(usage)
