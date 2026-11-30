@@ -65,6 +65,8 @@ def construire_description(pods):
                 ligne += f", dernière erreur: {pod['derniere_erreur']}, code sortie: {pod['code_sortie']}"
             if pod["raison_pending"]:
                 ligne += f", raison pending: {pod['raison_pending']}"
+            if pod["commande"]:
+                ligne += f", commande: {pod['commande']}"
             logs = pod.get("logs")
             if logs:
                 ligne += f"\n  Logs précédents :\n{logs}"

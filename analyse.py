@@ -36,6 +36,9 @@ def parser_json(datas):
         code_sortie = termine.get("exitCode")
         conditions = pod["status"].get("conditions", [])
         raison_pending = None
+        conteneurs = pod["spec"].get("containers", [])
+        premier_conteneur = conteneurs[0] if conteneurs else {}
+        commande = " ".join(premier_conteneur.get("command", []) + premier_conteneur.get("args", []))
         for condition in conditions:
             if (
                 condition.get("status") == "False"
@@ -52,6 +55,7 @@ def parser_json(datas):
                 "derniere_erreur": derniere_erreur,
                 "code_sortie": code_sortie,
                 "raison_pending": raison_pending,
+                "commande": commande,
             }
         )
     return pods
