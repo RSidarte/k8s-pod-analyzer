@@ -34,6 +34,19 @@ def recuperer_pods(namespace):
         return None
     return json.loads(resultat.stdout)
 
+def recuperer_logs(nom, namespace):
+    resultat = subprocess.run(
+        ["kubectl", "logs", nom, "-n", namespace, "--previous", "--tail=20"],
+        capture_output=True,
+        text=True,
+    )
+    if resultat.returncode != 0:
+        return None
+    logs = resultat.stdout.strip()
+    if not logs or logs.startswith("unable to retrieve container logs"):
+        return None
+    return logs
+
 
 def construire_description(pods):
     lignes = []
@@ -52,6 +65,9 @@ def construire_description(pods):
                 ligne += f", dernière erreur: {pod['derniere_erreur']}, code sortie: {pod['code_sortie']}"
             if pod["raison_pending"]:
                 ligne += f", raison pending: {pod['raison_pending']}"
+            logs = pod.get("logs")
+            if logs:
+                ligne += f"\n  Logs précédents :\n{logs}"
             lignes.append(ligne)
     return "\n".join(lignes)
 
@@ -132,6 +148,9 @@ if __name__ == "__main__":
         sys.exit(1)
     pods = parser_json(datas)
 
+    for pod in pods:
+        if pod["derniere_erreur"]:
+            pod["logs"] = recuperer_logs(pod["nom"], pod["namespace"])
     if args.sans_ia:
         print(construire_description(pods) or "✅ Aucun pod à diagnostiquer")
     else:
