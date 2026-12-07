@@ -1,4 +1,5 @@
 import json, sys, anthropic, subprocess, csv, os, argparse
+from kubernetes import client as k8s_client, config as k8s_config
 from analyse import parser_json, pods_en_erreur, pods_instables
 from dotenv import load_dotenv
 from datetime import datetime
@@ -131,6 +132,12 @@ def enregistrer_consommation(usage):
         )
 
 
+def recuperer_pods_api(namespace):
+    k8s_config.load_kube_config()
+    api = k8s_client.CoreV1Api()
+    reponse = api.list_namespaced_pod(namespace)
+    return api.api_client.sanitize_for_serialization(reponse)
+
 if __name__ == "__main__":
     arg_parser = argparse.ArgumentParser(description="Diagnostic IA des pods Kubernetes")
     arg_parser.add_argument(
@@ -145,7 +152,7 @@ if __name__ == "__main__":
     args = arg_parser.parse_args()
 
 
-    datas = recuperer_pods(args.namespace)
+    datas = recuperer_pods_api(args.namespace)
     if datas is None:
         sys.exit(1)
     pods = parser_json(datas)
