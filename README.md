@@ -94,4 +94,4 @@ Prix : 0.000722 $
 - [x] Track token usage and cost
 - [x] Read the namespace from command-line arguments
 - [x] Send previous container logs to the AI diagnosis
-- [ ] Fetch pod data with the official Kubernetes Python client
+- [x] Fetch pod data with the official Kubernetes Python client
