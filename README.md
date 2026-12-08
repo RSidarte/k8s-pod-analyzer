@@ -1,16 +1,19 @@
 # k8s-pod-analyzer
 
-A small Python tool that analyzes Kubernetes pod status and generates a health report.
+A Python tool that analyzes Kubernetes pod health and uses an LLM (Claude) to diagnose failing pods.
 
 ## Features
 
 - Parses `kubectl get pods` output (text or JSON format)
 - Counts pods by status and by namespace
-- Detects failing pods (not Running)
-- Detects unstable pods (more than 5 restarts)
-- Handles missing files and edge cases (empty cluster, missing container statuses)
+- Detects failing pods (not Running) and unstable pods (more than 5 restarts)
+- Fetches pods and logs from a live cluster through the official Kubernetes Python client
 - AI-powered diagnosis of failing pods (Claude API)
+- Enriches the AI context with termination reasons, exit codes, scheduling failures, pod owner, container commands and previous logs
 - Tracks token usage and estimated cost per diagnosis (CSV history)
+- Command-line options: `--namespace`, `--sans-ia`
+- Clear error messages when the cluster is unreachable or the API returns an error
+- Handles edge cases (empty namespace, missing container statuses, unavailable logs)
 
 ## Installation
 
@@ -43,21 +46,20 @@ python analyse.py
 
 ### AI diagnosis on a live cluster
 
-Requires `kubectl` configured on a cluster. To try it locally with [kind](https://kind.sigs.k8s.io/):
+Requires a kubeconfig pointing to a cluster (`~/.kube/config`). To try it locally with [kind](https://kind.sigs.k8s.io/):
 
 ```bash
 kind create cluster --name formation
-kubectl apply -f demo.yaml      # creates 3 failing pods in the "demo" namespace
-python llm.py
+kubectl apply -f demo.yaml          # creates 3 failing pods in the "demo" namespace
 
+python llm.py                       # AI diagnosis of the "demo" namespace
 python llm.py -n my-namespace       # analyze another namespace
 python llm.py --sans-ia             # describe failing pods without calling the AI
-
 ```
 
 ## Example output
 
-### Health report (`analyse`.py)
+### Health report (`analyse.py`)
 
 ```
 === Rapport du cluster ===
@@ -74,16 +76,18 @@ Pods instables (> 5 restarts) : api-2, worker-2
 
 ### AI diagnosis (`llm.py`), excerpt
 
+> #### worker-crash
+>
+> **Cause probable :** la commande `sh -c "echo démarrage; exit 1"` se termine immédiatement avec le code 1. Le pod étant nu avec `restartPolicy: Always` par défaut, kubelet le relance en boucle.
+>
 > #### worker-pending
 >
 > **Cause probable :** la requête CPU du pod dépasse la capacité allouable du seul nœud kind. Le scheduler ne peut pas le placer et la préemption ne sert à rien.
->
-> **Commandes :** `kubectl describe pod worker-pending -n demo`, `kubectl describe nodes`…
 
 ```
-Entrée : 425
-Sortie : 1358
-Prix : 0.000722 $
+Entrée : 474
+Sortie : 1305
+Prix : 0.000700 $
 ```
 
 ## Roadmap
@@ -95,3 +99,5 @@ Prix : 0.000722 $
 - [x] Read the namespace from command-line arguments
 - [x] Send previous container logs to the AI diagnosis
 - [x] Fetch pod data with the official Kubernetes Python client
+- [ ] Compare diagnosis quality and cost across several LLMs
+- [ ] Run as a Kubernetes CronJob with in-cluster configuration
