@@ -1,4 +1,4 @@
-import json, sys, anthropic, subprocess, csv, os, argparse
+import sys, anthropic, csv, os, argparse
 from kubernetes import client as k8s_client, config as k8s_config
 from analyse import parser_json, pods_en_erreur, pods_instables
 from dotenv import load_dotenv
@@ -25,27 +25,14 @@ SYSTEME = (
     "Au maximum 3 commandes par pod. Pas de section de synthèse."
 )
 
-
-def recuperer_pods(namespace):
-    resultat = subprocess.run(
-        ["kubectl", "get", "pods", "-n", namespace, "-o", "json"],
-        capture_output=True,
-        text=True,
-    )
-    if resultat.returncode != 0:
-        print(f"❌ Erreur kubectl : {resultat.stderr}")
+def recuperer_logs(api, nom, namespace):
+    try:
+        logs = api.read_namespaced_pod_log(
+            nom, namespace, previous=True, tail_lines=20, _request_timeout=10
+        )
+    except ApiException:
         return None
-    return json.loads(resultat.stdout)
-
-def recuperer_logs(nom, namespace):
-    resultat = subprocess.run(
-        ["kubectl", "logs", nom, "-n", namespace, "--previous", "--tail=20"],
-        capture_output=True,
-        text=True,
-    )
-    if resultat.returncode != 0:
-        return None
-    logs = resultat.stdout.strip()
+    logs = logs.strip()
     if not logs or logs.startswith("unable to retrieve container logs"):
         return None
     return logs
@@ -134,10 +121,8 @@ def enregistrer_consommation(usage):
         )
 
 
-def recuperer_pods_api(namespace):
-    try:
-        k8s_config.load_kube_config()
-        api = k8s_client.CoreV1Api()
+def recuperer_pods_api(api, namespace):
+    try:       
         reponse = api.list_namespaced_pod(namespace, _request_timeout=10)
     except MaxRetryError as erreur:
         if isinstance(erreur.reason, NewConnectionError):
@@ -151,6 +136,8 @@ def recuperer_pods_api(namespace):
     return api.api_client.sanitize_for_serialization(reponse)
 
 if __name__ == "__main__":
+    k8s_config.load_kube_config()
+    api = k8s_client.CoreV1Api()
     arg_parser = argparse.ArgumentParser(description="Diagnostic IA des pods Kubernetes")
     arg_parser.add_argument(
         "-n", "--namespace", default="demo", help="namespace à analyser"
@@ -164,14 +151,14 @@ if __name__ == "__main__":
     args = arg_parser.parse_args()
 
 
-    datas = recuperer_pods_api(args.namespace)
+    datas = recuperer_pods_api(api, args.namespace)
     if datas is None:
         sys.exit(1)
     pods = parser_json(datas)
 
     for pod in pods:
         if pod["derniere_erreur"]:
-            pod["logs"] = recuperer_logs(pod["nom"], pod["namespace"])
+            pod["logs"] = recuperer_logs(api, pod["nom"], pod["namespace"])
     if args.sans_ia:
         print(construire_description(pods) or "✅ Aucun pod à diagnostiquer")
     else:
