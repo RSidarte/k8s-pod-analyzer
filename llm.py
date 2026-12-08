@@ -3,6 +3,8 @@ from kubernetes import client as k8s_client, config as k8s_config
 from analyse import parser_json, pods_en_erreur, pods_instables
 from dotenv import load_dotenv
 from datetime import datetime
+from urllib3.exceptions import MaxRetryError,  NewConnectionError
+from kubernetes.client.rest import ApiException
 
 load_dotenv()
 
@@ -133,9 +135,19 @@ def enregistrer_consommation(usage):
 
 
 def recuperer_pods_api(namespace):
-    k8s_config.load_kube_config()
-    api = k8s_client.CoreV1Api()
-    reponse = api.list_namespaced_pod(namespace)
+    try:
+        k8s_config.load_kube_config()
+        api = k8s_client.CoreV1Api()
+        reponse = api.list_namespaced_pod(namespace, _request_timeout=10)
+    except MaxRetryError as erreur:
+        if isinstance(erreur.reason, NewConnectionError):
+            print("❌ Connexion refusée : le cluster est arrêté.")
+        else:
+            print("❌ Le cluster ne répond pas (délai dépassé).")
+        return None
+    except ApiException as erreur:
+        print(f"❌ Erreur de l'API Kubernetes : {erreur.status} {erreur.reason}")
+        return None
     return api.api_client.sanitize_for_serialization(reponse)
 
 if __name__ == "__main__":
