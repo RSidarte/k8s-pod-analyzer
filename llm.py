@@ -1,9 +1,10 @@
 import sys, anthropic, csv, os, argparse
 from kubernetes import client as k8s_client, config as k8s_config
+from kubernetes.config import ConfigException
 from analyse import parser_json, pods_en_erreur, pods_instables
 from dotenv import load_dotenv
-from datetime import datetime
-from urllib3.exceptions import MaxRetryError,  NewConnectionError
+from datetime import datetime, timezone
+from urllib3.exceptions import MaxRetryError, NewConnectionError
 from kubernetes.client.rest import ApiException
 
 load_dotenv()
@@ -14,6 +15,8 @@ client = anthropic.Anthropic()
 PRIX_ENTREE = 0.10  # $ par million de tokens en entrée (prompt < 100k tokens)
 PRIX_SORTIE = 0.50  # $ par million de tokens en sortie
 
+FICHIER_CONSOMMATION = os.environ.get("CONSOMMATION_CSV", "consommation.csv")
+
 SYSTEME = (
     "Tu es un expert SRE Kubernetes. "
     "Le cluster est un cluster kind local, sans metrics-server. "
@@ -21,9 +24,17 @@ SYSTEME = (
     "n'utilise pas de syntaxe bash comme $(...), grep ou les pipes Unix. "
     "Pour filtrer, utilise les options de kubectl (-o jsonpath, --field-selector). "
     "Pour chaque pod, donne la cause probable et les commandes kubectl à lancer. "
-    "Sois concis."
-    "Au maximum 3 commandes par pod. Pas de section de synthèse."
+    "Sois concis. "
+    "Au maximum 3 commandes par pod. Pas de section de synthèse. "
 )
+
+
+def charger_config():
+    try:
+        k8s_config.load_incluster_config()  # dans un pod
+    except ConfigException:
+        k8s_config.load_kube_config()  # sur ton PC
+
 
 def recuperer_logs(api, nom, namespace):
     try:
@@ -105,9 +116,9 @@ def afficher_consommation(usage):
 def enregistrer_consommation(usage):
     if usage is None:
         return
-    maintenant = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    fichier_existe = os.path.exists("consommation.csv")
-    with open("consommation.csv", "a", newline="") as fichier:
+    maintenant = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fichier_existe = os.path.exists(FICHIER_CONSOMMATION)
+    with open(FICHIER_CONSOMMATION, "a", newline="") as fichier:
         writer = csv.writer(fichier)
         if not fichier_existe:
             writer.writerow(["date", "tokens_entree", "tokens_sortie", "cout_usd"])
@@ -122,7 +133,7 @@ def enregistrer_consommation(usage):
 
 
 def recuperer_pods_api(api, namespace):
-    try:       
+    try:
         reponse = api.list_namespaced_pod(namespace, _request_timeout=10)
     except MaxRetryError as erreur:
         if isinstance(erreur.reason, NewConnectionError):
@@ -135,10 +146,12 @@ def recuperer_pods_api(api, namespace):
         return None
     return api.api_client.sanitize_for_serialization(reponse)
 
+
 if __name__ == "__main__":
-    k8s_config.load_kube_config()
-    api = k8s_client.CoreV1Api()
-    arg_parser = argparse.ArgumentParser(description="Diagnostic IA des pods Kubernetes")
+
+    arg_parser = argparse.ArgumentParser(
+        description="Diagnostic IA des pods Kubernetes"
+    )
     arg_parser.add_argument(
         "-n", "--namespace", default="demo", help="namespace à analyser"
     )
@@ -150,6 +163,8 @@ if __name__ == "__main__":
 
     args = arg_parser.parse_args()
 
+    charger_config()
+    api = k8s_client.CoreV1Api()
 
     datas = recuperer_pods_api(api, args.namespace)
     if datas is None:

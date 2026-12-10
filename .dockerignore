@@ -1,0 +1,7 @@
+.env
+.venv/
+consommation.csv
+__pycache__/ 
+.git/
+api.py
+k8s_api.py

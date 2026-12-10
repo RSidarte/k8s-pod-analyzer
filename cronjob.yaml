@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: analyzer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-analyzer
+  namespace: analyzer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: demo                 # où se trouvent les pods à analyser ?
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]             # les pods
+    verbs: ["get","list"]                 # lire et lister
+  - apiGroups: [""]
+    resources: ["pods/log"]             # les logs des pods
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-analyzer-reader
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: pod-analyzer
+    namespace: analyzer               # le namespace du ServiceAccount
+roleRef:
+  kind: Role
+  name: pod-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: consommation
+  namespace: analyzer
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pod-analyzer
+  namespace: analyzer
+spec:
+  schedule: "*/30 * * * *"                # toutes les 30 minutes, par exemple
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: pod-analyzer
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            fsGroup: 10001         # pour pouvoir écrire sur le volume
+          containers:
+            - name: analyzer
+              image: k8s-pod-analyzer:0.3
+              imagePullPolicy: IfNotPresent
+              args: ["-n", "demo"]   # analyser le namespace demo
+              env:
+                - name: CONSOMMATION_CSV
+                  value: /data/consommation.csv
+                - name: ANTHROPIC_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: anthropic
+                      key: ANTHROPIC_API_KEY
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: consommation
