@@ -14,6 +14,7 @@ A Python tool that analyzes Kubernetes pod health and uses an LLM (Claude) to di
 - Command-line options: `--namespace`, `--sans-ia`
 - Clear error messages when the cluster is unreachable or the API returns an error
 - Handles edge cases (empty namespace, missing container statuses, unavailable logs)
+- Runs as a Kubernetes CronJob with least-privilege RBAC and a hardened security context
 
 ## Installation
 
@@ -55,6 +56,21 @@ kubectl apply -f demo.yaml          # creates 3 failing pods in the "demo" names
 python llm.py                       # AI diagnosis of the "demo" namespace
 python llm.py -n my-namespace       # analyze another namespace
 python llm.py --sans-ia             # describe failing pods without calling the AI
+```
+
+### Run in the cluster as a CronJob
+
+The analyzer can run inside the cluster with a read-only ServiceAccount, a hardened container (non-root, read-only filesystem, no capabilities) and a persistent volume for the cost history.
+
+```bash
+docker build -t k8s-pod-analyzer:0.3 .
+kind load docker-image k8s-pod-analyzer:0.3 --name formation
+
+kubectl apply -f cronjob.yaml
+kubectl create secret generic anthropic -n analyzer --from-env-file=anthropic.env   # file containing only ANTHROPIC_API_KEY=...
+
+kubectl create job test-1 --from=cronjob/pod-analyzer -n analyzer   # run once without waiting
+kubectl logs -n analyzer job/test-1
 ```
 
 ## Example output
@@ -99,5 +115,6 @@ Prix : 0.000700 $
 - [x] Read the namespace from command-line arguments
 - [x] Send previous container logs to the AI diagnosis
 - [x] Fetch pod data with the official Kubernetes Python client
+- [x] Run as a Kubernetes CronJob with in-cluster configuration
 - [ ] Compare diagnosis quality and cost across several LLMs
-- [ ] Run as a Kubernetes CronJob with in-cluster configuration
+- [ ] Turn the analyzer into an agent using Claude tool use
