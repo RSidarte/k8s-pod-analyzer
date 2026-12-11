@@ -1,6 +1,6 @@
 # k8s-pod-analyzer
 
-A Python tool that analyzes Kubernetes pod health and uses an LLM (Claude) to diagnose failing pods.
+A Python tool that analyzes Kubernetes pod health and uses an LLM (Claude) to diagnose failing pods, either as a one-shot diagnosis or as an autonomous, read-only SRE agent.
 
 ## Features
 
@@ -10,8 +10,9 @@ A Python tool that analyzes Kubernetes pod health and uses an LLM (Claude) to di
 - Fetches pods and logs from a live cluster through the official Kubernetes Python client
 - AI-powered diagnosis of failing pods (Claude API)
 - Enriches the AI context with termination reasons, exit codes, scheduling failures, pod owner, container commands and previous logs
-- Tracks token usage and estimated cost per diagnosis (CSV history)
-- Command-line options: `--namespace`, `--sans-ia`
+- **Autonomous SRE agent** (Claude tool use): the model decides which read-only tools to call to answer a question
+- Tracks token usage and estimated cost per diagnosis or agent run (CSV history)
+- Command-line options: `--namespace`, `--sans-ia`, `--max-tours`
 - Clear error messages when the cluster is unreachable or the API returns an error
 - Handles edge cases (empty namespace, missing container statuses, unavailable logs)
 - Runs as a Kubernetes CronJob with least-privilege RBAC and a hardened security context
@@ -28,7 +29,7 @@ pip install -r requirements.txt
 
 ## Configuration
 
-The AI diagnosis requires an Anthropic API key.
+The AI features require an Anthropic API key.
 
 ```bash
 cp .env.example .env
@@ -57,6 +58,24 @@ python llm.py                       # AI diagnosis of the "demo" namespace
 python llm.py -n my-namespace       # analyze another namespace
 python llm.py --sans-ia             # describe failing pods without calling the AI
 ```
+
+### Ask the SRE agent a question
+
+The agent receives a question and investigates by itself, choosing among four **read-only** tools. It has no shell access and cannot modify the cluster.
+
+| Tool | What it returns |
+|---|---|
+| `lister_pods_en_erreur` | Failing or unstable pods of a namespace |
+| `decrire_pod` | Pod status, restarts, last termination reason and exit code, requests/limits, node allocatable capacity |
+| `lire_logs` | Last 20 lines of the previous container logs |
+| `lire_evenements` | Kubernetes events of a pod |
+
+```bash
+python agent.py "Pourquoi le pod api-oom du namespace demo redémarre-t-il ?"
+python agent.py --max-tours 3 "Pourquoi le pod worker-pending du namespace demo ne démarre-t-il pas ?"
+```
+
+`--max-tours` limits the number of model calls (default: 10), as a safeguard against runaway costs.
 
 ### Run in the cluster as a CronJob
 
@@ -95,15 +114,23 @@ Pods instables (> 5 restarts) : api-2, worker-2
 > #### worker-crash
 >
 > **Cause probable :** la commande `sh -c "echo démarrage; exit 1"` se termine immédiatement avec le code 1. Le pod étant nu avec `restartPolicy: Always` par défaut, kubelet le relance en boucle.
->
-> #### worker-pending
->
-> **Cause probable :** la requête CPU du pod dépasse la capacité allouable du seul nœud kind. Le scheduler ne peut pas le placer et la préemption ne sert à rien.
+
+### SRE agent (`agent.py`), excerpt
 
 ```
-Entrée : 474
-Sortie : 1305
-Prix : 0.000700 $
+🔧 lire_evenements({'nom': 'worker-pending', 'namespace': 'demo'})
+🔧 decrire_pod({'nom': 'worker-pending', 'namespace': 'demo'})
+```
+
+> Le pod `worker-pending` reste en Pending parce qu'il manque de CPU : le scheduler l'a refusé 23 fois avec `Insufficient cpu`.
+>
+> - **Demande du conteneur :** `cpu: '100'`, soit 100 cœurs entiers. C'est probablement une erreur de saisie pour `100m` (0,1 cœur).
+> - **Capacité du seul nœud :** 8 CPU allouables. La demande ne peut jamais être satisfaite.
+
+```
+Entrée : 2653
+Sortie : 707
+Prix : 0.000619 $
 ```
 
 ## Roadmap
@@ -116,5 +143,7 @@ Prix : 0.000700 $
 - [x] Send previous container logs to the AI diagnosis
 - [x] Fetch pod data with the official Kubernetes Python client
 - [x] Run as a Kubernetes CronJob with in-cluster configuration
+- [x] Turn the analyzer into an agent using Claude tool use
+- [ ] Ignore old restarts caused by node reboots (filter on `lastState.terminated.finishedAt`)
+- [ ] Run the agent in the cluster (ClusterRole for nodes and events)
 - [ ] Compare diagnosis quality and cost across several LLMs
-- [ ] Turn the analyzer into an agent using Claude tool use
