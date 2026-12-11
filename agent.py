@@ -11,6 +11,7 @@ from llm import (
 )
 from analyse import parser_json
 from types import SimpleNamespace
+import argparse
 
 OUTILS = [
     {
@@ -64,11 +65,11 @@ OUTILS = [
         },
     },
     {
-        "name": "decrire_ressources",
+        "name": "decrire_pod",
         "description": (
-            "Décrit les ressources demandées (requests) et les limites (limits) de chaque "
-            "conteneur d'un pod, ainsi que la capacité allouable (allocatable) des nœuds du "
-            "cluster. Utile pour un pod Pending par manque de ressources ou un conteneur OOMKilled."
+            "Décrit un pod : statut, nombre de redémarrages, raison et code de sortie du dernier "
+            "arrêt (ex. OOMKilled, 137), requests et limits de chaque conteneur, et capacité "
+            "allouable des nœuds."
         ),
         "input_schema": {
             "type": "object",
@@ -126,24 +127,36 @@ def lire_evenements(api, nom, namespace):
     return "\n".join(lignes) or "Aucun événement pour ce pod."
 
 
-def decrire_ressources(api, nom, namespace):
+def decrire_pod(api, nom, namespace):
     try:
         pod = api.read_namespaced_pod(nom, namespace, _request_timeout=10)
         noeuds = api.list_node(_request_timeout=10)
     except ApiException:
-        return "Erreur : impossible de lire les ressources du pod ou des nœuds."
-    lignes = [f"Pod {nom} (nœud : {pod.spec.node_name or 'aucun, non planifié'})"]
+        return "Erreur : impossible de lire le pod ou les nœuds."
+
+    # état du conteneur (même code que dans k8s_api.py)
+    statuses = pod.status.container_statuses or []
+    premier = statuses[0] if statuses else None
+    restarts = premier.restart_count if premier else 0
+    raison, code = None, None
+    if premier and premier.last_state and premier.last_state.terminated:
+        raison = premier.last_state.terminated.reason
+        code = premier.last_state.terminated.exit_code
+
+    lignes = [
+        f"Pod {nom} : statut {pod.status.phase}, redémarrages : {restarts}, "
+        f"dernier arrêt : {raison} (code {code}), "
+        f"nœud : {pod.spec.node_name or 'aucun, non planifié'}"
+    ]
     for conteneur in pod.spec.containers:
         lignes.append(
             f"  Conteneur {conteneur.name} : "
             f"requests={conteneur.resources.requests}, limits={conteneur.resources.limits}"
         )
-
     for noeud in noeuds.items:
         lignes.append(
             f"Nœud {noeud.metadata.name} : allocatable={noeud.status.allocatable}"
         )
-
     return "\n".join(lignes)
 
 
@@ -154,15 +167,15 @@ def executer_outil(api, nom, parametres):
         return lire_logs(api, parametres["nom"], parametres["namespace"])
     elif nom == "lire_evenements":
         return lire_evenements(api, parametres["nom"], parametres["namespace"])
-    elif nom == "decrire_ressources":
-        return decrire_ressources(api, parametres["nom"], parametres["namespace"])
+    elif nom == "decrire_pod":
+        return decrire_pod(api, parametres["nom"], parametres["namespace"])
     return f"Erreur : outil inconnu {nom}"
 
 
-def lancer_agent(api, question):
+def lancer_agent(api, question, max_tour=10):
     messages = [{"role": "user", "content": question}]
     total = SimpleNamespace(input_tokens=0, output_tokens=0)
-    for tour in range(10):  # sécurité : 10 tours maximum
+    for tour in range(max_tour):  # sécurité : 10 tours maximum
         message = client.messages.create(
             model="claude-haiku-5-5",
             max_tokens=2000,
@@ -187,15 +200,24 @@ def lancer_agent(api, question):
                 )
         messages.append({"role": "user", "content": resultats})
 
-    return "⚠️ L'agent a atteint la limite de tours sans conclure."
+    return "⚠️ L'agent a atteint la limite de tours sans conclure.", total
 
 
 if __name__ == "__main__":
+
+    arg_parser = argparse.ArgumentParser(
+        description="Agent IA de diagnostic Kubernetes"
+    )
+    arg_parser.add_argument("question", help="la question à poser à l'agent")
+    arg_parser.add_argument(
+        "--max-tours", type=int, default=10, help="nombre maximal de tours"
+    )
+    args = arg_parser.parse_args()
+
     charger_config()
     api = k8s_client.CoreV1Api()
-    texte, total = lancer_agent(
-        api, "Pourquoi le pod worker-pending du namespace demo est en pending ?"
-    )
+
+    texte, total = lancer_agent(api, args.question, args.max_tours)
     print(texte)
     afficher_consommation(total)
     enregistrer_consommation(total)
