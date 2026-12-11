@@ -63,6 +63,28 @@ OUTILS = [
             "required": ["nom", "namespace"],
         },
     },
+    {
+        "name": "decrire_ressources",
+        "description": (
+            "Décrit les ressources demandées (requests) et les limites (limits) de chaque "
+            "conteneur d'un pod, ainsi que la capacité allouable (allocatable) des nœuds du "
+            "cluster. Utile pour un pod Pending par manque de ressources ou un conteneur OOMKilled."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "nom": {
+                    "type": "string",
+                    "description": "Le nom du pod à lire",
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "Le namespace à lire",
+                },
+            },
+            "required": ["nom", "namespace"],
+        },
+    },
 ]
 
 SYSTEME_AGENT = (
@@ -104,13 +126,36 @@ def lire_evenements(api, nom, namespace):
     return "\n".join(lignes) or "Aucun événement pour ce pod."
 
 
+def decrire_ressources(api, nom, namespace):
+    try:
+        pod = api.read_namespaced_pod(nom, namespace, _request_timeout=10)
+        noeuds = api.list_node(_request_timeout=10)
+    except ApiException:
+        return "Erreur : impossible de lire les ressources du pod ou des nœuds."
+    lignes = [f"Pod {nom} (nœud : {pod.spec.node_name or 'aucun, non planifié'})"]
+    for conteneur in pod.spec.containers:
+        lignes.append(
+            f"  Conteneur {conteneur.name} : "
+            f"requests={conteneur.resources.requests}, limits={conteneur.resources.limits}"
+        )
+
+    for noeud in noeuds.items:
+        lignes.append(
+            f"Nœud {noeud.metadata.name} : allocatable={noeud.status.allocatable}"
+        )
+
+    return "\n".join(lignes)
+
+
 def executer_outil(api, nom, parametres):
     if nom == "lister_pods_en_erreur":
         return lister_pods_en_erreur(api, parametres["namespace"])
     elif nom == "lire_logs":
         return lire_logs(api, parametres["nom"], parametres["namespace"])
     elif nom == "lire_evenements":
-            return lire_evenements(api, parametres["nom"], parametres["namespace"])
+        return lire_evenements(api, parametres["nom"], parametres["namespace"])
+    elif nom == "decrire_ressources":
+        return decrire_ressources(api, parametres["nom"], parametres["namespace"])
     return f"Erreur : outil inconnu {nom}"
 
 
