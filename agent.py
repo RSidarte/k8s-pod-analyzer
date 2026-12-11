@@ -1,5 +1,14 @@
 from kubernetes import client as k8s_client
-from llm import charger_config, recuperer_pods_api, construire_description, client, recuperer_logs, afficher_consommation, enregistrer_consommation
+from kubernetes.client.rest import ApiException
+from llm import (
+    charger_config,
+    recuperer_pods_api,
+    construire_description,
+    client,
+    recuperer_logs,
+    afficher_consommation,
+    enregistrer_consommation,
+)
 from analyse import parser_json
 from types import SimpleNamespace
 
@@ -36,6 +45,24 @@ OUTILS = [
             "required": ["nom", "namespace"],
         },
     },
+    {
+        "name": "lire_evenements",
+        "description": "Lit les événements d'un pod qui expliquent les problèmes de planification, de téléchargement d'image ou les redémarrages.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "nom": {
+                    "type": "string",
+                    "description": "Le nom du pod à lire",
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "Le namespace à lire",
+                },
+            },
+            "required": ["nom", "namespace"],
+        },
+    },
 ]
 
 SYSTEME_AGENT = (
@@ -45,6 +72,7 @@ SYSTEME_AGENT = (
     "Si une information manque, dis-le au lieu de supposer."
 )
 
+
 def lister_pods_en_erreur(api, namespace):
     datas = recuperer_pods_api(api, namespace)
     if datas is None:
@@ -53,15 +81,36 @@ def lister_pods_en_erreur(api, namespace):
     description = construire_description(pods)
     return description or "Aucun pod en erreur dans ce namespace."
 
+
 def lire_logs(api, nom, namespace):
     logs = recuperer_logs(api, nom, namespace)
     return logs or f"Aucun log précédent disponible pour le pod {nom}."
+
+
+def lire_evenements(api, nom, namespace):
+    try:
+        reponse = api.list_namespaced_event(
+            namespace,
+            field_selector=f"involvedObject.name={nom}",
+            _request_timeout=10,
+        )
+    except ApiException:
+        return None
+    lignes = []
+    for evenement in reponse.items:
+        lignes.append(
+            f"{evenement.type} {evenement.reason} (x{evenement.count}) : {evenement.message}"
+        )
+    return "\n".join(lignes) or "Aucun événement pour ce pod."
+
 
 def executer_outil(api, nom, parametres):
     if nom == "lister_pods_en_erreur":
         return lister_pods_en_erreur(api, parametres["namespace"])
     elif nom == "lire_logs":
         return lire_logs(api, parametres["nom"], parametres["namespace"])
+    elif nom == "lire_evenements":
+            return lire_evenements(api, parametres["nom"], parametres["namespace"])
     return f"Erreur : outil inconnu {nom}"
 
 
@@ -99,7 +148,9 @@ def lancer_agent(api, question):
 if __name__ == "__main__":
     charger_config()
     api = k8s_client.CoreV1Api()
-    texte, total = lancer_agent(api, "Pourquoi le pod worker-crash du namespace demo redémarre-t-il en boucle ?")
+    texte, total = lancer_agent(
+        api, "Pourquoi le pod worker-pending du namespace demo est en pending ?"
+    )
     print(texte)
     afficher_consommation(total)
     enregistrer_consommation(total)
